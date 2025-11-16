@@ -74,21 +74,22 @@ app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     description="""
-    ## PaisaFlow - AI Financial Coach API
-    
-    Intelligent financial coaching for gig workers and irregular income earners.
-    
-    ### Features
-    * 🤖 **LSTM-based Income Forecasting** - Predict P10/P50/P90 income ranges
-    * 📊 **Smart Budget Tiers** - Survival, Comfortable, and Surplus budgets
-    * 💰 **Four-Layer Reserve System** - Structured emergency fund strategy
-    * 📸 **OCR Bank Statements** - Extract transactions from PDFs/images
-    * 💬 **SMS Parsing** - Automatic transaction detection from SMS
-    * 🎯 **Proactive Agents** - Shortfall warnings, surplus alerts, pattern insights
-    * 📱 **Real-time Notifications** - Stay informed about your finances
-    
-    ### Authentication
-    Most endpoints require JWT authentication. Use `/auth/login` to obtain a token.
+<h1>PaisaFlow - AI Financial Coach API</h1>
+<p><strong>Intelligent financial coaching for gig workers and irregular income earners.</strong></p>
+
+<h2>Features</h2>
+<ul>
+  <li>🤖 <strong>LSTM-based Income Forecasting</strong> – Predict P10/P50/P90 income ranges</li>
+  <li>📊 <strong>Smart Budget Tiers</strong> – Survival, Comfortable, and Surplus budgets</li>
+  <li>💰 <strong>Four-Layer Reserve System</strong> – Structured emergency fund strategy</li>
+  <li>📸 <strong>OCR Bank Statements</strong> – Extract transactions from PDFs/images</li>
+  <li>📞 <strong>SMS Parsing</strong> – Automatic transaction detection from SMS</li>
+  <li>🎯 <strong>Proactive Agents</strong> – Shortfall warnings, surplus alerts, pattern insights</li>
+  <li>📱 <strong>Real-time Notifications</strong> – Stay informed about your finances</li>
+</ul>
+
+<h2>Authentication</h2>
+<p>Most endpoints require JWT authentication. Use <code>/auth/login</code> to obtain a token.</p>
     """,
     docs_url="/docs",
     redoc_url="/redoc",
