@@ -1,0 +1,121 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: paisaflow-postgres
+    environment:
+      POSTGRES_USER: paisaflow_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: paisaflow_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paisaflow_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - paisaflow-network
+
+  # Redis for Celery
+  redis:
+    image: redis:7-alpine
+    container_name: paisaflow-redis
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - paisaflow-network
+
+  # FastAPI Application
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: paisaflow-api
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://paisaflow_user:${POSTGRES_PASSWORD:-changeme}@postgres:5432/paisaflow_db
+      DATABASE_URL_ASYNC: postgresql+asyncpg://paisaflow_user:${POSTGRES_PASSWORD:-changeme}@postgres:5432/paisaflow_db
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./app:/app/app
+      - ./ml:/app/ml
+      - ./logs:/app/logs
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - paisaflow-network
+    restart: unless-stopped
+
+  # Celery Worker
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: paisaflow-celery-worker
+    command: celery -A app.tasks.celery_app worker --loglevel=info
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://paisaflow_user:${POSTGRES_PASSWORD:-changeme}@postgres:5432/paisaflow_db
+      DATABASE_URL_ASYNC: postgresql+asyncpg://paisaflow_user:${POSTGRES_PASSWORD:-changeme}@postgres:5432/paisaflow_db
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./app:/app/app
+      - ./ml:/app/ml
+      - ./logs:/app/logs
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - paisaflow-network
+    restart: unless-stopped
+
+  # Celery Beat (Scheduler)
+  celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: paisaflow-celery-beat
+    command: celery -A app.tasks.celery_app beat --loglevel=info
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://paisaflow_user:${POSTGRES_PASSWORD:-changeme}@postgres:5432/paisaflow_db
+      DATABASE_URL_ASYNC: postgresql+asyncpg://paisaflow_user:${POSTGRES_PASSWORD:-changeme}@postgres:5432/paisaflow_db
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - ./app:/app/app
+      - ./logs:/app/logs
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - paisaflow-network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  paisaflow-network:
+    driver: bridge
