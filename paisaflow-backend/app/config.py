@@ -3,7 +3,7 @@ Configuration management using Pydantic Settings.
 Loads environment variables and provides type-safe config access.
 """
 from pydantic_settings import BaseSettings
-from typing import List
+from typing import List, Optional
 from functools import lru_cache
 
 
@@ -19,16 +19,16 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     
     # Database
-    DATABASE_URL: str
-    DATABASE_URL_ASYNC: str
+    DATABASE_URL: Optional[str] = None
+    DATABASE_URL_ASYNC: Optional[str] = None
     
     # Redis
-    REDIS_URL: str
+    REDIS_URL: Optional[str] = None
     
     # Google Cloud
-    GOOGLE_APPLICATION_CREDENTIALS: str
-    GCP_PROJECT_ID: str
-    CLOUD_STORAGE_BUCKET: str
+    GOOGLE_APPLICATION_CREDENTIALS: Optional[str] = None
+    GCP_PROJECT_ID: Optional[str] = None
+    CLOUD_STORAGE_BUCKET: Optional[str] = None
     UPLOAD_MAX_SIZE_MB: int = 10
     
     # ML Configuration
