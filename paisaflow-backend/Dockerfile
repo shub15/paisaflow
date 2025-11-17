@@ -57,11 +57,11 @@ COPY --chown=paisaflow:paisaflow . .
 USER paisaflow
 
 # Expose port
-EXPOSE 8000
+EXPOSE 8080
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import requests; requests.get('http://localhost:8000/health')"
+    CMD python -c "import os,requests; requests.get(f'http://localhost:{os.environ.get(\"PORT\", 8000)}/health')"
 
 # Run application
-CMD exec uvicorn app.main:app --host 0.0.0.0 --port $PORT
+CMD exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8080}
