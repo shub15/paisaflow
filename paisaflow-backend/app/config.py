@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: Optional[str] = None
     DATABASE_URL_ASYNC: Optional[str] = None
+    MONGO_URI: Optional[str]
     
     # Redis
     REDIS_URL: Optional[str] = None

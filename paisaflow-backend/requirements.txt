@@ -11,6 +11,7 @@ sqlalchemy==2.0.25
 alembic==1.13.1
 psycopg2-binary==2.9.9
 asyncpg==0.29.0
+motor
 
 # Authentication
 python-jose[cryptography]==3.3.0
@@ -22,11 +23,16 @@ torch==2.1.2
 numpy==1.26.3
 pandas==2.1.4
 scikit-learn==1.4.0
+lightgbm
 
 # OCR & Image Processing
 google-cloud-vision==3.5.0
 pillow==10.2.0
 pdf2image==1.17.0
+
+# Natural Language Processing
+spacy
+en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl
 
 # Background Tasks
 celery==5.3.6
@@ -37,6 +43,7 @@ apscheduler==3.10.4
 python-dotenv==1.0.0
 httpx==0.26.0
 aiofiles==23.2.1
+dateparser
 
 # Monitoring & Logging
 loguru==0.7.2
