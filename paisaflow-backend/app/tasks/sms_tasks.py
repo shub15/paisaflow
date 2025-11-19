@@ -1,19 +1,19 @@
 # app/tasks/sms_tasks.py
-from celery import Celery
-from motor.motor_asyncio import AsyncIOMotorClient
-from app.services.sms_parser_improved import ImprovedSMSParser
+from .celery_app import celery_app
+from pymongo import MongoClient
+from app.services.sms_service import SMSParserService
 from ..services.transaction_service import TransactionService
-from ..database import get_db as get_db_session  # async session factory or sync depending
+from ..database import SessionLocal
 import os
 from loguru import logger
+from bson import ObjectId
 
-celery = Celery('sms_tasks', broker=os.getenv("REDIS_URL", "redis://localhost:6379/0"))
-
+# Use shared_task so it attaches to the main celery app
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017")
-mongo_client = AsyncIOMotorClient(MONGO_URI)
+mongo_client = MongoClient(MONGO_URI)
 db = mongo_client.paisaflow
 
-@celery.task(bind=True, max_retries=3)
+@celery_app.task(bind=True, max_retries=3, name='app.tasks.sms_tasks.process_raw_sms')
 def process_raw_sms(self, raw_sms_id: str):
     try:
         raw_doc = db.raw_sms.find_one({"_id": ObjectId(raw_sms_id)})
@@ -21,7 +21,7 @@ def process_raw_sms(self, raw_sms_id: str):
             logger.warning("raw sms not found")
             return
 
-        parser = ImprovedSMSParser()
+        parser = SMSParserService()
         parse_output = parser.parse_sms(raw_doc["sms_text"], sender=raw_doc.get("sender"))
         
         # update raw doc with parse result and mark attempted
@@ -35,7 +35,7 @@ def process_raw_sms(self, raw_sms_id: str):
         # if parsed, save to SQL using TransactionService
         if parse_output and parse_output.get("amount"):
             # obtain a DB session (sync or async), convert parse_output to TransactionCreate
-            with get_db_session() as db_session:
+            with SessionLocal() as db_session:
                 TransactionService.create_transaction_sync(parse_output, user_id=raw_doc["user_id"], db=db_session)
 
     except Exception as exc:

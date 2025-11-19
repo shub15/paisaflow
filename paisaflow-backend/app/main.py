@@ -10,8 +10,6 @@ from contextlib import asynccontextmanager
 from loguru import logger
 import sys
 
-from app.routers import sms_ingest
-
 from .config import get_settings
 from .database import engine, Base
 # Optional imports (may not be available in all environments)
@@ -179,7 +177,6 @@ if _has_ocr_support and ocr is not None:
     app.include_router(ocr.router, prefix=API_V1_PREFIX, tags=["OCR"])
     
 app.include_router(sms_parser.router, prefix=API_V1_PREFIX, tags=["SMS Parser"])
-app.include_router(sms_ingest.router, prefix=API_V1_PREFIX, tags=["SMS Ingest"])
 app.include_router(predictions.router, prefix=API_V1_PREFIX, tags=["Predictions"])
 app.include_router(recommendations.router, prefix=API_V1_PREFIX, tags=["Recommendations"])
 
