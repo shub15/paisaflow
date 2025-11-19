@@ -5,14 +5,19 @@ Handles SMS-based transaction extraction.
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel
-from typing import List
+from typing import List, Optional
+from datetime import datetime
+import os
+from motor.motor_asyncio import AsyncIOMotorClient
+from bson import ObjectId
 
 from ..database import get_db
-from ..schemas.transaction import TransactionResponse
+from ..schemas.transaction import TransactionResponse, TransactionCreate
 from ..services.sms_service import SMSParserService
 from ..services.transaction_service import TransactionService
 from ..utils.security import get_current_active_user
 from ..models.user import User
+from ..tasks.sms_tasks import process_raw_sms
 from loguru import logger
 
 router = APIRouter(prefix="/sms", tags=["SMS Parser"])
@@ -26,6 +31,28 @@ class SMSInput(BaseModel):
 class BulkSMSInput(BaseModel):
     """Schema for bulk SMS input"""
     sms_messages: List[str]
+
+
+class RawSMSIn(BaseModel):
+    sms_text: str
+    sender: Optional[str] = None
+    received_at: Optional[datetime] = None
+
+
+class BulkRawSMSIn(BaseModel):
+    messages: List[RawSMSIn]
+
+
+class FeedbackIn(BaseModel):
+    corrected_amount: Optional[float]
+    corrected_type: Optional[str]
+    corrected_category: Optional[str]
+    notes: Optional[str]
+
+
+def get_mongo_client():
+    mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017")
+    return AsyncIOMotorClient(mongo_uri)
 
 
 @router.post("/parse", response_model=dict)
@@ -52,12 +79,30 @@ async def parse_single_sms(
         )
     
     # Parse SMS
-    transaction = sms_service.parse_sms(sms_input.sms_text)
+    transaction_dict = sms_service.parse_sms(sms_input.sms_text)
     
-    if not transaction:
+    if not transaction_dict:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Could not parse transaction from SMS"
+        )
+        
+    # Convert to schema
+    try:
+        transaction = TransactionCreate(
+            amount=transaction_dict["amount"],
+            transaction_type=transaction_dict["transaction_type"],
+            category=transaction_dict["category"],
+            description=transaction_dict.get("description"),
+            transaction_date=datetime.fromisoformat(transaction_dict["date"]) if transaction_dict.get("date") else datetime.now(),
+            payment_method=transaction_dict.get("payment_method"),
+            is_recurring=False
+        )
+    except Exception as e:
+        logger.error(f"Schema validation failed: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Parsed data invalid for transaction creation"
         )
     
     # Save to database
@@ -96,7 +141,23 @@ async def parse_bulk_sms(
     sms_service = SMSParserService()
     
     # Parse all SMS
-    transactions = sms_service.parse_bulk_sms(bulk_input.sms_messages)
+    transaction_dicts = sms_service.parse_bulk_sms(bulk_input.sms_messages)
+    
+    transactions = []
+    for td in transaction_dicts:
+        try:
+            t = TransactionCreate(
+                amount=td["amount"],
+                transaction_type=td["transaction_type"],
+                category=td["category"],
+                description=td.get("description"),
+                transaction_date=datetime.fromisoformat(td["date"]) if td.get("date") else datetime.now(),
+                payment_method=td.get("payment_method"),
+                is_recurring=False
+            )
+            transactions.append(t)
+        except Exception:
+            continue
     
     if not transactions:
         raise HTTPException(
@@ -148,9 +209,9 @@ async def validate_sms(sms_input: SMSInput):
             "valid": True,
             "message": "Valid transaction SMS",
             "preview": {
-                "amount": transaction.amount if transaction else None,
-                "type": transaction.transaction_type.value if transaction else None,
-                "category": transaction.category.value if transaction else None
+                "amount": transaction["amount"] if transaction else None,
+                "type": transaction["transaction_type"] if transaction else None,
+                "category": transaction["category"] if transaction else None
             }
         }
     
@@ -158,3 +219,82 @@ async def validate_sms(sms_input: SMSInput):
         "valid": False,
         "message": "Not a valid transaction SMS"
     }
+
+
+@router.post("/raw", status_code=201)
+async def ingest_sms(
+    payload: RawSMSIn,
+    current_user: User = Depends(get_current_active_user),
+    mongo_client: AsyncIOMotorClient = Depends(get_mongo_client)
+):
+    db = mongo_client.paisaflow
+    doc = {
+        "user_id": str(current_user.id),
+        "sms_text": payload.sms_text,
+        "sender": payload.sender,
+        "received_at": payload.received_at,
+        "ingested_at": datetime.utcnow(),
+        "parsed": False,
+        "parse_attempts": 0,
+        "parse_result": None,
+        "feedback": None,
+    }
+    result = await db.raw_sms.insert_one(doc)
+    logger.info(f"Saved raw sms {result.inserted_id} for user {current_user.id}")
+    
+    # Trigger processing task
+    process_raw_sms.delay(str(result.inserted_id))
+    
+    return {"id": str(result.inserted_id), "message": "SMS saved for processing"}
+
+
+@router.post("/raw/bulk", status_code=201)
+async def ingest_bulk_sms(
+    payload: BulkRawSMSIn,
+    current_user: User = Depends(get_current_active_user),
+    mongo_client: AsyncIOMotorClient = Depends(get_mongo_client)
+):
+    db = mongo_client.paisaflow
+    now = datetime.utcnow()
+    docs = []
+    for m in payload.messages:
+        docs.append({
+            "user_id": str(current_user.id),
+            "sms_text": m.sms_text,
+            "sender": m.sender,
+            "received_at": m.received_at,
+            "ingested_at": now,
+            "parsed": False,
+            "parse_attempts": 0,
+            "parse_result": None,
+            "feedback": None,
+        })
+    res = await db.raw_sms.insert_many(docs)
+    
+    # Trigger processing for each inserted SMS
+    for sms_id in res.inserted_ids:
+        process_raw_sms.delay(str(sms_id))
+        
+    return {"inserted": len(res.inserted_ids)}
+
+
+@router.get("/raw/{user_id}")
+async def get_raw_sms(user_id: str, mongo_client=Depends(get_mongo_client), parsed: bool = None):
+    db = mongo_client.paisaflow
+    q = {"user_id": user_id}
+    if parsed is not None:
+        q["parsed"] = bool(parsed)
+    cursor = db.raw_sms.find(q).sort("ingested_at", -1).limit(200)
+    docs = []
+    async for doc in cursor:
+        doc["_id"] = str(doc["_id"])
+        docs.append(doc)
+    return {"count": len(docs), "messages": docs}
+
+
+@router.post("/feedback/{raw_sms_id}")
+async def feedback(raw_sms_id: str, fb: FeedbackIn, current_user: User = Depends(get_current_active_user), mongo_client=Depends(get_mongo_client)):
+    db = mongo_client.paisaflow
+    update = {"$set": {"feedback": {"user_id": str(current_user.id), "corrections": fb.dict(), "ts": datetime.utcnow()}}}
+    await db.raw_sms.update_one({"_id": ObjectId(raw_sms_id)}, update)
+    return {"message": "Feedback stored"}

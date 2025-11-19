@@ -1,148 +1,181 @@
 """
 SMS parsing service for extracting transactions from SMS messages.
-Handles common Indian bank and UPI SMS formats.
+Handles common Indian bank and UPI SMS formats using regex and NLP.
 """
 import re
+import dateparser
 from datetime import datetime
-from typing import Optional, Dict
+from typing import Optional, Dict, List
 from loguru import logger
+import spacy
 
 from ..schemas.transaction import TransactionCreate, TransactionType, TransactionCategory
+
+# Load spaCy model
+try:
+    nlp = spacy.load("en_core_web_sm")
+except OSError:
+    logger.warning("Downloading en_core_web_sm model...")
+    from spacy.cli import download
+    download("en_core_web_sm")
+    nlp = spacy.load("en_core_web_sm")
 
 
 class SMSParserService:
     """Service for parsing transaction SMS messages"""
     
-    # Common SMS patterns from Indian banks and UPI
-    SMS_PATTERNS = [
-        # UPI transactions
-        {
-            'pattern': r'Rs\.?(\d+\.?\d*)\s+(?:debited|paid|sent).*?to\s+(.+?)\s+(?:via|on|using)\s+UPI.*?(\d{2}[/-]\d{2}[/-]\d{4}|\d{2}\s+\w+\s+\d{4})',
-            'type': TransactionType.EXPENSE,
-            'method': 'upi'
-        },
-        {
-            'pattern': r'Rs\.?(\d+\.?\d*)\s+(?:credited|received).*?from\s+(.+?)\s+(?:via|on|using)\s+UPI.*?(\d{2}[/-]\d{2}[/-]\d{4}|\d{2}\s+\w+\s+\d{4})',
-            'type': TransactionType.INCOME,
-            'method': 'upi'
-        },
-        
-        # Card transactions
-        {
-            'pattern': r'Rs\.?(\d+\.?\d*)\s+(?:debited|spent).*?(?:at|on)\s+(.+?)\s+(?:on|dated)\s+(\d{2}[/-]\d{2}[/-]\d{4})',
-            'type': TransactionType.EXPENSE,
-            'method': 'card'
-        },
-        
-        # NEFT/IMPS/RTGS
-        {
-            'pattern': r'Rs\.?(\d+\.?\d*)\s+(?:credited|deposited).*?(?:NEFT|IMPS|RTGS).*?(?:from|by)\s+(.+?)(?:\s+on|\s+dated|\s+A\/c).*?(\d{2}[/-]\d{2}[/-]\d{4})',
-            'type': TransactionType.INCOME,
-            'method': 'bank_transfer'
-        },
-        
-        # ATM withdrawals
-        {
-            'pattern': r'Rs\.?(\d+\.?\d*)\s+(?:withdrawn|debited).*?ATM.*?(\d{2}[/-]\d{2}[/-]\d{4})',
-            'type': TransactionType.EXPENSE,
-            'method': 'atm'
-        },
-        
-        # Generic debit/credit
-        {
-            'pattern': r'(?:INR|Rs\.?)\s*(\d+\.?\d*)\s+(?:debited|withdrawn).*?(?:on|dated)\s+(\d{2}[/-]\d{2}[/-]\d{4})',
-            'type': TransactionType.EXPENSE,
-            'method': 'bank_transfer'
-        },
-        {
-            'pattern': r'(?:INR|Rs\.?)\s*(\d+\.?\d*)\s+(?:credited|deposited).*?(?:on|dated)\s+(\d{2}[/-]\d{2}[/-]\d{4})',
-            'type': TransactionType.INCOME,
-            'method': 'bank_transfer'
-        }
-    ]
+    AMOUNT_RE = re.compile(r'(?:INR|Rs\.?|Rs)\s*([0-9\.,]+)', re.IGNORECASE)
+    COMMA_REMOVER = re.compile(r'[,\s]')
     
-    def parse_sms(self, sms_text: str) -> Optional[TransactionCreate]:
+    def parse_sms(self, sms_text: str, sender: Optional[str] = None) -> Optional[Dict]:
         """
         Parse transaction from SMS text.
         
         Args:
             sms_text: SMS message text
+            sender: Sender ID (optional)
         
         Returns:
-            TransactionCreate object if parsing successful, None otherwise
+            Dictionary with parsed transaction data or None
         """
         try:
-            # Clean SMS text
-            sms_text = sms_text.strip()
+            sms = sms_text.strip()
+            result = {
+                "raw": sms,
+                "amount": None,
+                "date": None,
+                "merchant": None,
+                "transaction_type": None,
+                "category": None,
+                "payment_method": "other",
+                "description": None,
+                "confidence": 0.0,
+                "parsing_steps": []
+            }
             
-            # Try each pattern
-            for pattern_config in self.SMS_PATTERNS:
-                match = re.search(
-                    pattern_config['pattern'],
-                    sms_text,
-                    re.IGNORECASE
-                )
-                
-                if match:
-                    # Extract components
-                    amount = float(match.group(1))
-                    
-                    # Extract description (merchant/sender)
-                    description = None
-                    if len(match.groups()) >= 2:
-                        description = match.group(2).strip()
-                    
-                    # Extract date
-                    date_str = None
-                    if len(match.groups()) >= 3:
-                        date_str = match.group(3)
-                    
-                    # Parse date
-                    transaction_date = self._parse_date(date_str) if date_str else datetime.now()
-                    
-                    # Build description from SMS if not extracted
-                    if not description:
-                        description = self._extract_description(sms_text, pattern_config['type'])
-                    
-                    # Categorize transaction
-                    category = self._categorize_from_description(
-                        description,
-                        pattern_config['type']
-                    )
-                    
-                    transaction = TransactionCreate(
-                        amount=amount,
-                        transaction_type=pattern_config['type'],
-                        category=category,
-                        description=description[:500],
-                        transaction_date=transaction_date,
-                        payment_method=pattern_config['method'],
-                        is_recurring=False
-                    )
-                    
-                    logger.info(f"SMS parsed: {transaction.transaction_type} of Rs.{amount}")
-                    return transaction
+            # 1. Amount extraction
+            m = self.AMOUNT_RE.search(sms)
+            if m:
+                amt_str = m.group(1)
+                amt_norm = self.COMMA_REMOVER.sub('', amt_str)
+                try:
+                    result["amount"] = float(amt_norm)
+                    result["parsing_steps"].append("amount_regex")
+                except ValueError:
+                    logger.debug("Amount parse failed")
+
+            # 2. Date extraction
+            try:
+                dt = dateparser.parse(sms, languages=['en'])
+                if dt:
+                    result["date"] = dt.isoformat()
+                    result["parsing_steps"].append("dateparser")
+            except Exception:
+                pass
             
-            # No pattern matched
-            logger.warning("No pattern matched for SMS")
+            if not result["date"]:
+                result["date"] = datetime.now().isoformat()
+
+            # 3. Transaction Type & Method
+            low = sms.lower()
+            if any(w in low for w in ["credited", "received", "deposit", "inward"]):
+                result["transaction_type"] = TransactionType.INCOME
+                result["parsing_steps"].append("direction_keywords_income")
+            elif any(w in low for w in ["debited", "withdrawn", "paid", "spent", "transfer to", "sent"]):
+                result["transaction_type"] = TransactionType.EXPENSE
+                result["parsing_steps"].append("direction_keywords_expense")
+            
+            # Method detection
+            if "upi" in low:
+                result["payment_method"] = "upi"
+            elif any(w in low for w in ["atm", "cash"]):
+                result["payment_method"] = "cash"
+            elif any(w in low for w in ["debit card", "credit card", "card"]):
+                result["payment_method"] = "card"
+            elif any(w in low for w in ["neft", "imps", "rtgs"]):
+                result["payment_method"] = "bank_transfer"
+
+            # 4. Merchant/Description Extraction (NER)
+            if not result["merchant"] or result["transaction_type"] is None:
+                doc = nlp(sms)
+                for ent in doc.ents:
+                    if ent.label_ == "MONEY" and result["amount"] is None:
+                        try:
+                            result["amount"] = float(self.COMMA_REMOVER.sub('', ent.text))
+                            result["parsing_steps"].append("ner_money")
+                        except:
+                            pass
+                    if ent.label_ in ("ORG", "PERSON", "GPE") and not result["merchant"]:
+                        result["merchant"] = ent.text
+                        result["parsing_steps"].append("ner_merchant")
+            
+            result["description"] = result["merchant"] or sms[:50]
+
+            # 5. Categorization
+            if result["transaction_type"] == TransactionType.EXPENSE:
+                if any(w in low for w in ["fuel", "petrol", "diesel"]):
+                    result["category"] = TransactionCategory.TRANSPORT
+                elif any(w in low for w in ["swiggy", "zomato", "restaurant", "food", "burger", "pizza"]):
+                    result["category"] = TransactionCategory.FOOD
+                elif any(w in low for w in ["uber", "ola", "metro", "train", "bus"]):
+                    result["category"] = TransactionCategory.TRANSPORT
+                elif any(w in low for w in ["recharge", "bill", "electricity", "wifi"]):
+                    result["category"] = TransactionCategory.UTILITIES
+                elif any(w in low for w in ["netflix", "prime", "spotify", "movie"]):
+                    result["category"] = TransactionCategory.ENTERTAINMENT
+                elif any(w in low for w in ["medicine", "pharmacy", "doctor", "hospital"]):
+                    result["category"] = TransactionCategory.HEALTHCARE
+                else:
+                    result["category"] = TransactionCategory.OTHER_EXPENSE
+            
+            elif result["transaction_type"] == TransactionType.INCOME:
+                if any(w in low for w in ["salary", "wage", "payroll"]):
+                    result["category"] = TransactionCategory.DAILY_WAGE # Mapping to available enum
+                elif any(w in low for w in ["refund", "cashback"]):
+                    result["category"] = TransactionCategory.OTHER_INCOME
+                else:
+                    result["category"] = TransactionCategory.OTHER_INCOME
+
+            # 6. Confidence Scoring
+            score = 0.0
+            if result["amount"] is not None: score += 0.5
+            if result["transaction_type"] is not None: score += 0.3
+            if result["merchant"]: score += 0.1
+            if result["date"]: score += 0.1
+            result["confidence"] = round(min(score, 1.0), 2)
+            
+            # Return only if we have at least amount and type, or high confidence
+            if result["amount"] and result["transaction_type"]:
+                logger.info(f"SMS parsed: {result['transaction_type']} of {result['amount']}")
+                return result
+            
+            logger.warning("SMS parsing incomplete or low confidence")
             return None
-        
+
         except Exception as e:
             logger.error(f"SMS parsing failed: {str(e)}")
             return None
-    
-    def parse_bulk_sms(self, sms_list: list[str]) -> list[TransactionCreate]:
+
+    def validate_sms(self, sms_text: str) -> bool:
+        """
+        Check if SMS is a valid transaction message.
+        """
+        # Must contain amount
+        if not self.AMOUNT_RE.search(sms_text):
+            return False
+        
+        # Must contain transaction keywords
+        keywords = ['debited', 'credited', 'paid', 'received', 'withdrawn', 'transferred', 'sent', 'spent']
+        if not any(kw in sms_text.lower() for kw in keywords):
+            return False
+        
+        return True
+
+    def parse_bulk_sms(self, sms_list: List[str]) -> List[Dict]:
         """
         Parse multiple SMS messages.
-        
-        Args:
-            sms_list: List of SMS texts
-        
-        Returns:
-            List of parsed transactions
         """
         transactions = []
-        
         for sms_text in sms_list:
             transaction = self.parse_sms(sms_text)
             if transaction:
@@ -150,119 +183,3 @@ class SMSParserService:
         
         logger.info(f"Parsed {len(transactions)} from {len(sms_list)} SMS messages")
         return transactions
-    
-    def _parse_date(self, date_str: str) -> datetime:
-        """
-        Parse date from various formats.
-        
-        Args:
-            date_str: Date string from SMS
-        
-        Returns:
-            datetime object
-        """
-        # Try different formats
-        formats = [
-            '%d/%m/%Y',
-            '%d-%m-%Y',
-            '%d/%m/%y',
-            '%d-%m-%y',
-            '%d %b %Y',
-            '%d %B %Y'
-        ]
-        
-        for fmt in formats:
-            try:
-                return datetime.strptime(date_str, fmt)
-            except ValueError:
-                continue
-        
-        # Default to current date if parsing fails
-        return datetime.now()
-    
-    def _extract_description(self, sms_text: str, transaction_type: TransactionType) -> str:
-        """
-        Extract meaningful description from SMS text.
-        
-        Args:
-            sms_text: Full SMS text
-            transaction_type: Transaction type
-        
-        Returns:
-            Description string
-        """
-        # Remove common bank prefixes
-        sms_text = re.sub(r'^[A-Z]{2,4}-[A-Z]{2,6}:\s*', '', sms_text)
-        
-        # Extract first meaningful part
-        parts = sms_text.split('.')
-        if parts:
-            return parts[0].strip()[:200]
-        
-        return sms_text[:200]
-    
-    def _categorize_from_description(
-        self,
-        description: str,
-        transaction_type: TransactionType
-    ) -> TransactionCategory:
-        """
-        Categorize transaction based on description.
-        
-        Args:
-            description: Transaction description
-            transaction_type: Income or expense
-        
-        Returns:
-            TransactionCategory enum
-        """
-        description_lower = description.lower()
-        
-        if transaction_type == TransactionType.INCOME:
-            if any(kw in description_lower for kw in ['salary', 'wage']):
-                return TransactionCategory.DAILY_WAGE
-            elif any(kw in description_lower for kw in ['freelance', 'payment']):
-                return TransactionCategory.FREELANCE
-            elif any(kw in description_lower for kw in ['uber', 'ola', 'swiggy', 'zomato']):
-                return TransactionCategory.GIG_WORK
-            else:
-                return TransactionCategory.OTHER_INCOME
-        
-        else:
-            if any(kw in description_lower for kw in ['swiggy', 'zomato', 'food', 'restaurant', 'grocery']):
-                return TransactionCategory.FOOD
-            elif any(kw in description_lower for kw in ['uber', 'ola', 'metro', 'petrol']):
-                return TransactionCategory.TRANSPORT
-            elif any(kw in description_lower for kw in ['rent', 'house']):
-                return TransactionCategory.RENT
-            elif any(kw in description_lower for kw in ['electricity', 'water', 'gas', 'recharge', 'mobile']):
-                return TransactionCategory.UTILITIES
-            elif any(kw in description_lower for kw in ['pharmacy', 'medicine', 'hospital']):
-                return TransactionCategory.HEALTHCARE
-            elif any(kw in description_lower for kw in ['netflix', 'spotify', 'prime', 'hotstar']):
-                return TransactionCategory.ENTERTAINMENT
-            elif any(kw in description_lower for kw in ['mutual', 'sip', 'investment']):
-                return TransactionCategory.INVESTMENT
-            else:
-                return TransactionCategory.OTHER_EXPENSE
-    
-    def validate_sms(self, sms_text: str) -> bool:
-        """
-        Check if SMS is a valid transaction message.
-        
-        Args:
-            sms_text: SMS text
-        
-        Returns:
-            True if valid transaction SMS
-        """
-        # Must contain amount
-        if not re.search(r'(?:Rs\.?|INR)\s*\d+', sms_text, re.IGNORECASE):
-            return False
-        
-        # Must contain transaction keywords
-        keywords = ['debited', 'credited', 'paid', 'received', 'withdrawn', 'transferred', 'sent']
-        if not any(kw in sms_text.lower() for kw in keywords):
-            return False
-        
-        return True

@@ -15,6 +15,48 @@ class TransactionService:
     """Service for transaction operations"""
     
     @staticmethod
+    def create_transaction_sync(
+        transaction_data: dict,
+        user_id: int,
+        db
+    ) -> Transaction:
+        """
+        Create a new transaction (Synchronous for Celery).
+        
+        Args:
+            transaction_data: Transaction data dict
+            user_id: User ID
+            db: Database session (Sync)
+        
+        Returns:
+            Created Transaction
+        """
+        # Convert dict to model if needed, or use as is if it matches
+        # Here assuming transaction_data is a dict from the parser
+        
+        transaction = Transaction(
+            user_id=user_id,
+            amount=transaction_data.get("amount"),
+            transaction_type=transaction_data.get("transaction_type"),
+            category=transaction_data.get("category"),
+            description=transaction_data.get("description") or transaction_data.get("merchant"),
+            transaction_date=datetime.fromisoformat(transaction_data.get("date")) if transaction_data.get("date") else datetime.now(),
+            payment_method=transaction_data.get("payment_method", "manual"),
+            is_recurring=False,
+            source="sms",
+            is_validated=True
+        )
+        
+        db.add(transaction)
+        db.commit()
+        db.refresh(transaction)
+        
+        # Update user's cached income stats (Sync version would be needed, or skip for now)
+        # TransactionService._update_user_income_stats_sync(user_id, db)
+        
+        return transaction
+
+    @staticmethod
     async def create_transaction(
         transaction_data: TransactionCreate,
         user_id: int,

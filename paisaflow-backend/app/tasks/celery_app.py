@@ -11,7 +11,8 @@ settings = get_settings()
 celery_app = Celery(
     'paisaflow',
     broker=settings.REDIS_URL,
-    backend=settings.REDIS_URL
+    backend=settings.REDIS_URL,
+    include=['app.tasks.agent_triggers', 'app.tasks.model_retrain', 'app.tasks.sms_tasks']
 )
 
 # Celery configuration

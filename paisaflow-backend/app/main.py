@@ -56,6 +56,7 @@ async def lifespan(app: FastAPI):
     logger.info("🚀 Starting PaisaFlow API")
     logger.info(f"Environment: {'DEBUG' if settings.DEBUG else 'PRODUCTION'}")
     logger.info(f"Database: {settings.DATABASE_URL.split('@')[-1]}")
+    logger.info(f"Database: {settings.MONGO_URI.split('//')[-1]}")
     
     # Create database tables (in production, use Alembic migrations)
     # async with engine.begin() as conn:
