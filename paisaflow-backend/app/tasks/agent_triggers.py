@@ -52,12 +52,18 @@ def run_agents_for_user(user_id: int):
     Args:
         user_id: User ID to run agents for
     """
+    import asyncio
+    return asyncio.run(_run_agents_for_user_async(user_id))
+
+
+async def _run_agents_for_user_async(user_id: int):
+    """Async implementation of agent execution for a user"""
     logger.info(f"Running agents for user {user_id}")
     
     try:
         with get_db_context() as db:
             # Get user
-            result = db.execute(select(User).where(User.id == user_id))
+            result = await db.execute(select(User).where(User.id == user_id))
             user = result.scalar_one_or_none()
             
             if not user:
@@ -125,6 +131,12 @@ def update_budget_tiers():
     Update budget tiers for all users based on current month transactions.
     Runs daily at midnight.
     """
+    import asyncio
+    return asyncio.run(_update_budget_tiers_async())
+
+
+async def _update_budget_tiers_async():
+    """Async implementation of budget tier updates"""
     logger.info("Starting daily budget tier update")
     
     try:
@@ -132,7 +144,7 @@ def update_budget_tiers():
         
         with get_db_context() as db:
             # Get all active users
-            result = db.execute(select(User).where(User.is_active == True))
+            result = await db.execute(select(User).where(User.is_active == True))
             users = result.scalars().all()
             
             updated_count = 0
@@ -176,6 +188,12 @@ def calculate_reserve_targets():
     Recalculate reserve targets for users with new predictions.
     Runs weekly on Sundays.
     """
+    import asyncio
+    return asyncio.run(_calculate_reserve_targets_async())
+
+
+async def _calculate_reserve_targets_async():
+    """Async implementation of reserve target calculation"""
     logger.info("Starting weekly reserve target calculation")
     
     try:
@@ -186,7 +204,7 @@ def calculate_reserve_targets():
         with get_db_context() as db:
             # Get predictions from last week
             week_ago = datetime.now() - timedelta(days=7)
-            result = db.execute(
+            result = await db.execute(
                 select(Prediction)
                 .where(Prediction.created_at >= week_ago)
                 .order_by(Prediction.user_id, Prediction.created_at.desc())

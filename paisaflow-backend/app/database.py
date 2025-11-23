@@ -50,3 +50,11 @@ async def get_db():
             raise
         finally:
             await session.close()
+
+
+def get_db_context():
+    """
+    Context manager for database session in Celery tasks.
+    Returns an async context manager for the database session.
+    """
+    return AsyncSessionLocal()

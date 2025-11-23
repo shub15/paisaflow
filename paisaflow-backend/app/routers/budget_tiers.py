@@ -16,7 +16,7 @@ from ..schemas.budget_tier import (
     ExpenseCheckResult,
     BudgetTierHistory
 )
-from .auth import get_current_active_user
+from ..utils.security import get_current_active_user
 
 router = APIRouter(prefix="/budget-tiers", tags=["Budget Tiers"])
 

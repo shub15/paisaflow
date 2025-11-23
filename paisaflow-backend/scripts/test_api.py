@@ -9,7 +9,7 @@ BASE_URL = "http://localhost:8000/api/v1"
 
 # Test credentials (update with actual test user)
 TEST_EMAIL = "test@example.com"
-TEST_PASSWORD = "testpassword123"
+TEST_PASSWORD = "Testpassword123"
 
 
 def login():

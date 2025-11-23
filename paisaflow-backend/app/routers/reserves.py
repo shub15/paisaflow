@@ -17,7 +17,7 @@ from ..schemas.reserve import (
     ReserveTransactionResponse,
     ReserveRecommendation
 )
-from .auth import get_current_active_user
+from ..utils.security import get_current_active_user
 
 router = APIRouter(prefix="/reserves", tags=["Reserves"])
 
