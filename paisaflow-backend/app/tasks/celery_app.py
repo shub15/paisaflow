@@ -33,6 +33,14 @@ celery_app.conf.beat_schedule = {
         'task': 'app.tasks.agent_triggers.run_all_agents',
         'schedule': settings.AGENT_CHECK_INTERVAL_HOURS * 3600,
     },
+    'update-budget-tiers-daily': {
+        'task': 'app.tasks.agent_triggers.update_budget_tiers',
+        'schedule': crontab(hour=0, minute=0),  # Daily at midnight
+    },
+    'calculate-reserve-targets-weekly': {
+        'task': 'app.tasks.agent_triggers.calculate_reserve_targets',
+        'schedule': crontab(hour=1, minute=0, day_of_week=0),  # Sunday 1 AM
+    },
     'retrain-model-weekly': {
         'task': 'app.tasks.model_retrain.retrain_lstm_model',
         'schedule': crontab(hour=2, minute=0, day_of_week=0),  # Sunday 2 AM

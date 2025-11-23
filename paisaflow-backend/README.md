@@ -118,6 +118,7 @@ docker-compose up -d --build
 text
 
 3. **Run database migrations**
+docker-compose exec api alembic revision --autogenerate -m "Initial migration" (optional)
 docker-compose exec api alembic upgrade head
 
 text

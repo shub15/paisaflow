@@ -53,3 +53,6 @@ class User(Base):
     predictions = relationship("Prediction", back_populates="user", cascade="all, delete-orphan")
     notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
     behavior_logs = relationship("UserBehaviorLog", back_populates="user", cascade="all, delete-orphan")
+    reserve = relationship("Reserve", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    budget_tiers = relationship("BudgetTier", back_populates="user", cascade="all, delete-orphan")
+

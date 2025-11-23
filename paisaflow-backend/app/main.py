@@ -26,7 +26,9 @@ from .routers import (
     transactions,
     sms_parser,
     predictions,
-    recommendations
+    recommendations,
+    reserves,
+    budget_tiers
 )
 
 settings = get_settings()
@@ -80,13 +82,13 @@ app = FastAPI(
 
 <h2>Features</h2>
 <ul>
-  <li>🤖 <strong>LSTM-based Income Forecasting</strong> – Predict P10/P50/P90 income ranges</li>
-  <li>📊 <strong>Smart Budget Tiers</strong> – Survival, Comfortable, and Surplus budgets</li>
-  <li>💰 <strong>Four-Layer Reserve System</strong> – Structured emergency fund strategy</li>
-  <li>📸 <strong>OCR Bank Statements</strong> – Extract transactions from PDFs/images</li>
-  <li>📞 <strong>SMS Parsing</strong> – Automatic transaction detection from SMS</li>
-  <li>🎯 <strong>Proactive Agents</strong> – Shortfall warnings, surplus alerts, pattern insights</li>
-  <li>📱 <strong>Real-time Notifications</strong> – Stay informed about your finances</li>
+  <li><strong>LSTM-based Income Forecasting</strong> – Predict P10/P50/P90 income ranges</li>
+  <li><strong>Smart Budget Tiers</strong> – Survival, Comfortable, and Surplus budgets</li>
+  <li><strong>Four-Layer Reserve System</strong> – Structured emergency fund strategy</li>
+  <li><strong>OCR Bank Statements</strong> – Extract transactions from PDFs/images</li>
+  <li><strong>SMS Parsing</strong> – Automatic transaction detection from SMS</li>
+  <li><strong>Proactive Agents</strong> – Shortfall warnings, surplus alerts, pattern insights</li>
+  <li><strong>Real-time Notifications</strong> – Stay informed about your finances</li>
 </ul>
 
 <h2>Authentication</h2>
@@ -179,6 +181,9 @@ if _has_ocr_support and ocr is not None:
 app.include_router(sms_parser.router, prefix=API_V1_PREFIX, tags=["SMS Parser"])
 app.include_router(predictions.router, prefix=API_V1_PREFIX, tags=["Predictions"])
 app.include_router(recommendations.router, prefix=API_V1_PREFIX, tags=["Recommendations"])
+app.include_router(reserves.router, prefix=API_V1_PREFIX, tags=["Reserves"])
+app.include_router(budget_tiers.router, prefix=API_V1_PREFIX, tags=["Budget Tiers"])
+
 
 
 # Middleware for request logging
